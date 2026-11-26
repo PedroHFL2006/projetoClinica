@@ -1,4 +1,5 @@
 import {
+  ActionIcon,
   Alert,
   Button,
   Group,
@@ -11,7 +12,7 @@ import {
   Title,
 } from "@mantine/core";
 import { useEffect, useState } from "react";
-import { IconPlus, IconUsers } from "@tabler/icons-react";
+import { IconPencil, IconPlus, IconTrash, IconUsers } from "@tabler/icons-react";
 import axios from "axios";
 import type { Consulta } from "@clinica/shared/consulta";
 import { consultaSchema } from "@clinica/shared/consulta";
@@ -19,7 +20,9 @@ import type { Medico } from "@clinica/shared/medico";
 import type { Paciente } from "@clinica/shared/paciente";
 import { MenuLateral } from "../components/MenuLateral";
 import {
+  atualizarConsulta,
   cadastrarConsulta,
+  deletarConsulta,
   listarConsultas,
   listarMedicos,
   listarPacientes,
@@ -35,8 +38,9 @@ export function HomePage({ nome, onSair, onIrParaPacientes }: Props) {
   const [consultas, setConsultas] = useState<Consulta[]>([]);
   const [erro, setErro] = useState("");
 
-  // Dados para o formulário de nova consulta
+  // Dados para o formulário de consulta (novo ou edição)
   const [modalAberto, setModalAberto] = useState(false);
+  const [consultaEmEdicao, setConsultaEmEdicao] = useState<Consulta | null>(null);
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
   const [medicos, setMedicos] = useState<Medico[]>([]);
 
@@ -75,6 +79,11 @@ export function HomePage({ nome, onSair, onIrParaPacientes }: Props) {
   }
 
   function abrirModalNovaConsulta() {
+    setConsultaEmEdicao(null);
+    setPacienteId("");
+    setMedicoId("");
+    setData("");
+    setTurno("");
     setErroForm("");
     setErroPaciente("");
     setErroMedico("");
@@ -84,8 +93,24 @@ export function HomePage({ nome, onSair, onIrParaPacientes }: Props) {
     carregarOpcoes();
   }
 
-  function fecharModalNovaConsulta() {
+  function abrirModalEditarConsulta(consulta: Consulta) {
+    setConsultaEmEdicao(consulta);
+    setPacienteId(String(consulta.pacienteId));
+    setMedicoId(String(consulta.medicoId));
+    setData(consulta.data);
+    setTurno(consulta.turno);
+    setErroForm("");
+    setErroPaciente("");
+    setErroMedico("");
+    setErroData("");
+    setErroTurno("");
+    setModalAberto(true);
+    carregarOpcoes();
+  }
+
+  function fecharModal() {
     setModalAberto(false);
+    setConsultaEmEdicao(null);
     setPacienteId("");
     setMedicoId("");
     setData("");
@@ -129,23 +154,48 @@ export function HomePage({ nome, onSair, onIrParaPacientes }: Props) {
 
     setSalvando(true);
     try {
-      await cadastrarConsulta({
-        data,
-        turno: turno as "M" | "T",
-        medicoId: mId,
-        pacienteId: pId,
-      });
+      if (consultaEmEdicao) {
+        await atualizarConsulta(consultaEmEdicao.id, {
+          data,
+          turno: turno as "M" | "T",
+          medicoId: mId,
+          pacienteId: pId,
+        });
+      } else {
+        await cadastrarConsulta({
+          data,
+          turno: turno as "M" | "T",
+          medicoId: mId,
+          pacienteId: pId,
+        });
+      }
 
-      fecharModalNovaConsulta();
+      fecharModal();
       await buscarConsultas();
     } catch (e) {
       if (axios.isAxiosError(e) && e.response) {
-        setErroForm(e.response.data?.mensagem || "Erro ao agendar consulta.");
+        setErroForm(e.response.data?.mensagem || "Erro ao salvar consulta.");
       } else {
         setErroForm("Não foi possível conectar à API.");
       }
     } finally {
       setSalvando(false);
+    }
+  }
+
+  async function handleDeletarConsulta(id: number) {
+    if (!window.confirm("Tem certeza que deseja cancelar/excluir esta consulta?")) {
+      return;
+    }
+    try {
+      await deletarConsulta(id);
+      await buscarConsultas();
+    } catch (e) {
+      if (axios.isAxiosError(e) && e.response) {
+        setErro(e.response.data?.mensagem || "Erro ao excluir consulta.");
+      } else {
+        setErro("Não foi possível conectar à API.");
+      }
     }
   }
 
@@ -187,7 +237,7 @@ export function HomePage({ nome, onSair, onIrParaPacientes }: Props) {
         </Alert>
       )}
 
-      <Table.ScrollContainer minWidth={560}>
+      <Table.ScrollContainer minWidth={600}>
         <Table bg="white" highlightOnHover verticalSpacing="sm">
           <Table.Thead>
             <Table.Tr>
@@ -195,12 +245,13 @@ export function HomePage({ nome, onSair, onIrParaPacientes }: Props) {
               <Table.Th>Turno</Table.Th>
               <Table.Th>Paciente</Table.Th>
               <Table.Th>Médico</Table.Th>
+              <Table.Th style={{ width: 100, textAlign: "center" }}>Ações</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             {consultas.length === 0 ? (
               <Table.Tr>
-                <Table.Td colSpan={4}>
+                <Table.Td colSpan={5}>
                   <Text c="dimmed" ta="center" py="md">
                     Nenhuma consulta cadastrada.
                   </Text>
@@ -215,6 +266,28 @@ export function HomePage({ nome, onSair, onIrParaPacientes }: Props) {
                   </Table.Td>
                   <Table.Td>{consulta.paciente.nome}</Table.Td>
                   <Table.Td>{consulta.medico.nome}</Table.Td>
+                  <Table.Td>
+                    <Group gap="xs" justify="center">
+                      <ActionIcon
+                        variant="subtle"
+                        color="blue"
+                        aria-label="Editar consulta"
+                        title="Editar"
+                        onClick={() => abrirModalEditarConsulta(consulta)}
+                      >
+                        <IconPencil size={18} />
+                      </ActionIcon>
+                      <ActionIcon
+                        variant="subtle"
+                        color="red"
+                        aria-label="Excluir consulta"
+                        title="Excluir"
+                        onClick={() => handleDeletarConsulta(consulta.id)}
+                      >
+                        <IconTrash size={18} />
+                      </ActionIcon>
+                    </Group>
+                  </Table.Td>
                 </Table.Tr>
               ))
             )}
@@ -224,8 +297,12 @@ export function HomePage({ nome, onSair, onIrParaPacientes }: Props) {
 
       <Modal
         opened={modalAberto}
-        onClose={fecharModalNovaConsulta}
-        title={<Text fw={700} size="lg">Nova Consulta</Text>}
+        onClose={fecharModal}
+        title={
+          <Text fw={700} size="lg">
+            {consultaEmEdicao ? "Editar Consulta" : "Nova Consulta"}
+          </Text>
+        }
         centered
       >
         <form onSubmit={salvarConsulta}>
@@ -281,11 +358,11 @@ export function HomePage({ nome, onSair, onIrParaPacientes }: Props) {
             />
 
             <Group justify="flex-end" mt="md">
-              <Button variant="default" onClick={fecharModalNovaConsulta}>
+              <Button variant="default" onClick={fecharModal}>
                 Cancelar
               </Button>
               <Button type="submit" loading={salvando}>
-                Salvar Consulta
+                {consultaEmEdicao ? "Salvar Alterações" : "Salvar Consulta"}
               </Button>
             </Group>
           </Stack>

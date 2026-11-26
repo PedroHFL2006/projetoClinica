@@ -18,6 +18,18 @@ export async function cadastrarConsulta(dados: ConsultaInput): Promise<Consulta>
   return resposta.data;
 }
 
+export async function atualizarConsulta(
+  id: number,
+  dados: ConsultaInput,
+): Promise<Consulta> {
+  const resposta = await api.put(`/consultas/${id}`, dados);
+  return resposta.data;
+}
+
+export async function deletarConsulta(id: number): Promise<void> {
+  await api.delete(`/consultas/${id}`);
+}
+
 export async function listarPacientes(): Promise<Paciente[]> {
   const resposta = await api.get("/pacientes");
   return resposta.data;
